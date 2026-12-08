@@ -1,30 +1,39 @@
 import axios from "axios"
 import { useCallback, useEffect, useState } from "react"
 import { getErrorMessage } from "../api/client"
-import { fetchProducts, fetchProductsByCategory } from "../api/products"
+import { fetchProducts, fetchProductsByCategory, searchProducts } from "../api/products"
 
-// Fetches when the inputs change: category, limit and skip are the effect's deps.
-export function useProducts({ category = "", limit = 12, skip = 0 } = {}) {
+// Fetches when the inputs change: q (search), category, limit and skip are the effect's deps.
+// Returns ONE status ("loading" | "success" | "error") plus isFetching, instead of
+// separate booleans that could contradict each other.
+//   status "loading"            -> first load, no data yet
+//   status "success" + isFetching -> refreshing (old data still on screen)
+//   status "error" + data        -> stale-with-error (refresh failed, old data kept)
+export function useProducts({ q = "", category = "", limit = 12, skip = 0 } = {}) {
   const [reloadKey, setReloadKey] = useState(0)
-  const requestKey = `${category}|${limit}|${skip}|${reloadKey}`
+  const requestKey = `${q}|${category}|${limit}|${skip}|${reloadKey}`
   const [result, setResult] = useState({ key: null, status: "loading", data: null, error: null })
 
   useEffect(() => {
     const controller = new AbortController()
 
-    const request = category
-      ? fetchProductsByCategory(category, { limit, skip, signal: controller.signal })
-      : fetchProducts({ limit, skip, signal: controller.signal })
+    const options = { limit, skip, signal: controller.signal }
+    const request = q
+      ? searchProducts(q, options)
+      : category
+        ? fetchProductsByCategory(category, options)
+        : fetchProducts(options)
 
     request
       .then((data) => setResult({ key: requestKey, status: "success", data, error: null }))
       .catch((error) => {
         if (axios.isCancel(error)) return
-        setResult((r) => ({ ...r, key: requestKey, status: "error", error: getErrorMessage(error) }))
+        // Keep the old data so the UI can show it with a warning
+        setResult((r) => ({ ...r, key: requestKey, status: "error", error }))
       })
 
     return () => controller.abort()
-  }, [category, limit, skip, requestKey])
+  }, [q, category, limit, skip, requestKey])
 
   const refetch = useCallback(() => setReloadKey((k) => k + 1), [])
 
@@ -37,12 +46,15 @@ export function useProducts({ category = "", limit = 12, skip = 0 } = {}) {
     })
   }, [])
 
-  // While a new request is in flight, report "loading" but keep the previous data on screen
-  const isCurrent = result.key === requestKey
+  const isFetching = result.key !== requestKey
+  const status = !result.data && (isFetching || result.status === "loading") ? "loading" : result.status
+
   return {
-    status: isCurrent ? result.status : "loading",
+    status,
     data: result.data,
-    error: isCurrent ? result.error : null,
+    error: status === "error" ? result.error : null,
+    errorMessage: status === "error" ? getErrorMessage(result.error) : null,
+    isFetching,
     refetch,
     setProducts,
   }

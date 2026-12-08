@@ -5,7 +5,7 @@ import { createProduct } from "../api/products"
 const emptyForm = { title: "", price: "", category: "" }
 
 // The POST happens in the submit handler (a user action), not in an effect.
-function AddProductForm({ categories, onCreated }) {
+function AddProductForm({ categories, onCreated, disabled = false }) {
   const [form, setForm] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
@@ -67,8 +67,8 @@ function AddProductForm({ categories, onCreated }) {
         </select>
       </div>
       {error && <p className="text-sm text-rose-600">{error}</p>}
-      <button type="submit" disabled={saving} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60">
-        {saving ? "Saving..." : "Add product"}
+      <button type="submit" disabled={saving || disabled} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60">
+        {saving ? "Saving…" : "Add product"}
       </button>
     </form>
   )

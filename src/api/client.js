@@ -7,8 +7,24 @@ export const api = axios.create({
 })
 
 // Request interceptor: remember when each request started
-api.interceptors.request.use((config) => {
+api.interceptors.request.use(async (config) => {
   config.metadata = { startedAt: Date.now() }
+
+  // Dev-only helpers for testing error and loading states:
+  //   ?simulate=500        -> every request goes to https://httpstat.us/500
+  //   ?simulate=wrong-url  -> every request goes to a path that doesn't exist (404)
+  //   ?simulate=slow       -> every request waits 2 seconds first
+  if (import.meta.env.DEV) {
+    const simulate = new URLSearchParams(window.location.search).get("simulate")
+    if (simulate === "500") {
+      config.baseURL = "https://httpstat.us"
+      config.url = "/500"
+      config.params = undefined
+    }
+    if (simulate === "wrong-url") config.url = `/wrong-url${config.url}`
+    if (simulate === "slow") await new Promise((resolve) => setTimeout(resolve, 2000))
+  }
+
   return config
 })
 
@@ -28,15 +44,23 @@ api.interceptors.response.use(
   },
 )
 
+// Plain-language messages: what happened, is my data safe, what can I do.
 export function getErrorMessage(error) {
-  if (error?.userMessage) return error.userMessage
-  if (error?.code === "ECONNABORTED") return "The server took too long to respond."
-  if (error?.response) {
+  if (!error) return "Something went wrong. Please try again."
+  if (typeof error === "string") return error
+  if (error.userMessage) return error.userMessage
+  if (error.code === "ECONNABORTED") return "The server took too long to respond. Please try again in a moment."
+  if (error.response) {
     const { status, data } = error.response
-    if (status === 404) return "We couldn't find that."
-    if (status >= 500) return "The server had a problem. Please try again."
-    return data?.message ?? `Request failed (${status}).`
+    if (status === 404) return "We couldn't find what you asked for. It may have been moved or removed."
+    if (status >= 500) return "Our server had a problem, so we couldn't load this. Nothing you saved is lost. Please try again."
+    return data?.message ?? `The request couldn't be completed (error ${status}).`
   }
-  if (error?.request) return "Network error. Check your connection."
-  return error?.message ?? "Something went wrong."
+  if (error.request) {
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      return "You seem to be offline. Check your internet connection, then try again."
+    }
+    return "We couldn't reach the server. Check your connection and try again."
+  }
+  return error.message ?? "Something went wrong. Please try again."
 }
